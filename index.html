@@ -69,7 +69,9 @@ function render(){const app=document.getElementById('app');app.replaceChildren()
  const head=h('div',{},h('h1',{},'CCTV monthly check'),h('small',{},'Revo Tech Solution'));
  const m=h('p',{id:'msg',class:'warn',role:'status',style:'margin:0'},msg);
  if(cur==null){app.append(head,field('Month',month,v=>{if(v){month=v;render()}},{type:'month',id:'month'}),
-  ...SITES.map((s,i)=>{const[t,c]=status(i);return h('button',{class:'site',onclick:()=>{cur=i;msg='';render();scrollTo(0,0)}},h('span',{},h('b',{},s[0]),h('br'),h('small',{},active(i).length+' cameras, '+cfg(i).cap+' CH')),h('span',{class:c},t))}),m);return}
+  ...SITES.map((s,i)=>{const[t,c]=status(i);return h('button',{class:'site',onclick:()=>{cur=i;msg='';render();scrollTo(0,0)}},h('span',{},h('b',{},s[0]),h('br'),h('small',{},active(i).length+' cameras, '+cfg(i).cap+' CH')),h('span',{class:c},t))}),
+  h('button',{class:'pri',onclick:()=>{const l=SITES.map((_,i)=>i).filter(i=>store['s'+i+'_'+month]);if(!l.length){note('No saved reports for this month.');return}download(l,false)}},'All reports – one PDF'),
+  h('div',{id:'pdfbox',class:'card',hidden:''}),m);return}
  const i=cur,r=rep(i),g=cfg(i),S='s'+i+'_'+month,C='s'+i+'_cfg';
  const setR=(k,v)=>{edit(i)[k]=v;save(S)};
  const setC=(n,f)=>{const R=edit(i),c=R.ch[n]||(R.ch[n]=chan(R,n));f(c);save(S)};
@@ -87,12 +89,13 @@ function render(){const app=document.getElementById('app');app.replaceChildren()
    ITEMS.map((t,k)=>pick(OPTS[k],c.v[k],v=>setC(n,c=>c.v[k]=v),t)),
    h('input',{placeholder:'Remark (English)','aria-label':'Remark channel '+n,value:c.r,oninput:e=>setC(n,c=>c.r=e.target.value)})))}
  const sum=h('textarea',{readonly:'','aria-label':'Fault summary',hidden:''});
- app.append(h('button',{class:'pri',onclick:()=>download(i,false)},'PDF download'),
-  h('button',{onclick:()=>download(i,true)},'Blank PDF (for handwriting)'),
+ app.append(sigPad(i,r,S),h('button',{class:'pri',onclick:()=>download([i],false)},'PDF download'),
+  h('button',{onclick:()=>download([i],true)},'Blank PDF (for handwriting)'),
   h('div',{id:'pdfbox',class:'card',hidden:''}),
   h('button',{onclick:()=>{const t=SITES[i][0]+' - '+r.date+'\n'+(faults(i).join('\n')||'No faults recorded');sum.value=t;sum.value=[SITES[i][0]+' - '+rep(i).date,...(faults(i).length?faults(i):['No faults recorded'])].join('\n');sum.hidden=false;navigator.clipboard?.writeText(sum.value).then(()=>note('Summary copied.'),()=>sum.select())}},'Fault summary'),sum,clearBtn(i),m)}
 /* minimal PDF writer */
-function makePdf(i,empty){const r=empty?{...blank(),date:''}:rep(i),g=cfg(i),pages=[],total=Math.ceil(g.cap/7);
+function makePdf(list,empty){const pages=[];
+ for(const i of list){const r=empty?{...blank(),date:''}:rep(i),g=cfg(i),total=Math.ceil(g.cap/7);
  const X=[19,111,187,263,339,415,491,567,773],on=active(i);
  const esc=s=>String(s).replace(/[^\x20-\x7e]/g,'?').replace(/[\\()]/g,'\\$&');
  for(let p=0;p<total;p++){let o='';
@@ -116,24 +119,37 @@ function makePdf(i,empty){const r=empty?{...blank(),date:''}:rep(i),g=cfg(i),pag
    let t=has?String(c.r):'NO CAMERA';for(let j=0;j<3&&t;j++){text(570,y-13-j*18.5,t.slice(0,42),8,has?0:1);t=t.slice(42)}
    y=y0}
   text(19,22,`Page ${p+1} of ${total}`,8);text(652,22,'SIGN :',9,1,'r');line(656,21,773,21);
-  pages.push(o)}
+  if(r.sig&&r.sig.length){o+='q 1 J 1 j 1 w\n';for(const st of r.sig){const q=st.map(([x,y])=>`${(656+x*.195).toFixed(1)} ${(62-y*.195).toFixed(1)}`);o+=q[0]+' m '+(q.length>1?q.slice(1):q).map(v=>v+' l').join(' ')+' S\n'}o+='Q\n'}
+  pages.push(o)}}
  const img=atob(LOGO.split(',')[1]),objs=[];
  const kids=pages.map((_,p)=>(6+p*2)+' 0 R').join(' ');
- objs.push('<</Type/Catalog/Pages 2 0 R>>',`<</Type/Pages/Kids[${kids}]/Count ${total}>>`,'<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>','<</Type/Font/Subtype/Type1/BaseFont/Helvetica-Bold/Encoding/WinAnsiEncoding>>',
+ objs.push('<</Type/Catalog/Pages 2 0 R>>',`<</Type/Pages/Kids[${kids}]/Count ${pages.length}>>`,'<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>','<</Type/Font/Subtype/Type1/BaseFont/Helvetica-Bold/Encoding/WinAnsiEncoding>>',
   `<</Type/XObject/Subtype/Image/Width 220/Height 166/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${img.length}>>\nstream\n${img}\nendstream`);
  pages.forEach((s,p)=>objs.push(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 792 612]/Resources<</Font<</F1 3 0 R/F2 4 0 R>>/XObject<</Im 5 0 R>>>>/Contents ${7+p*2} 0 R>>`,`<</Length ${s.length}>>\nstream\n${s}\nendstream`));
  let out='%PDF-1.4\n';const off=objs.map((b,k)=>{const a=out.length;out+=`${k+1} 0 obj\n${b}\nendobj\n`;return a});
  const x=out.length;out+=`xref\n0 ${objs.length+1}\n0000000000 65535 f \n`+off.map(a=>String(a).padStart(10,'0')+' 00000 n \n').join('')+`trailer\n<</Size ${objs.length+1}/Root 1 0 R>>\nstartxref\n${x}\n%%EOF`;
  return Uint8Array.from(out,c=>c.charCodeAt(0))}
+function sigPad(i,r,S){
+ const cv=h('canvas',{width:600,height:200,'aria-label':'Signature',style:'width:100%;aspect-ratio:3/1;background:#fff;border:1px dashed #888;border-radius:8px;touch-action:none;display:block'});
+ const x=cv.getContext('2d');x.lineWidth=4;x.lineCap=x.lineJoin='round';x.strokeStyle='#000';
+ let strokes=(r.sig||[]).map(a=>a.slice()),line=null,id=null;
+ const draw=()=>{x.clearRect(0,0,600,200);for(const a of strokes){x.beginPath();x.moveTo(...a[0]);for(const q of a.length>1?a.slice(1):a)x.lineTo(...q);x.stroke()}};
+ const pt=e=>{const b=cv.getBoundingClientRect(),c=(v,m)=>Math.max(0,Math.min(m,Math.round(v)));return[c((e.clientX-b.left-cv.clientLeft)*600/cv.clientWidth,600),c((e.clientY-b.top-cv.clientTop)*200/cv.clientHeight,200)]};
+ const keep=()=>{edit(i).sig=strokes;save(S)};
+ cv.onpointerdown=e=>{if(id!=null)return;id=e.pointerId;cv.setPointerCapture(id);line=[pt(e)];strokes.push(line);draw()};
+ cv.onpointermove=e=>{if(e.pointerId!==id)return;line.push(pt(e));draw()};
+ cv.onpointerup=cv.onpointercancel=e=>{if(e.pointerId!==id)return;id=null;keep()};
+ draw();
+ return h('div',{class:'card'},h('b',{},'Signature'),h('small',{},'Sign with a stylus pen or finger'),cv,h('button',{type:'button',onclick:()=>{strokes=[];draw();keep()}},'Clear signature'))}
 function clearBtn(i){let armed=false;
  const b=h('button',{type:'button',class:'bad',onclick:()=>{
   if(!armed){armed=true;b.textContent='Tap again to delete this report';setTimeout(()=>{armed=false;b.textContent='Clear report data'},4000);return}
   delete store['s'+i+'_'+month];msg='Report data cleared.';local();render();scrollTo(0,0)}},'Clear report data');
  return b}
 let pdfUrl='';
-function download(i,empty){
- const name=`CCTV ${SITES[i][0]} ${empty?'blank':rep(i).date}.pdf`.replace(/[\\/:*?"<>|]/g,'-');
- const blob=new Blob([makePdf(i,empty)],{type:'application/pdf'});
+function download(list,empty){
+ const name=`CCTV ${list.length>1?'all reports '+month:SITES[list[0]][0]+' '+(empty?'blank':rep(list[0]).date)}.pdf`.replace(/[\\/:*?"<>|]/g,'-');
+ const blob=new Blob([makePdf(list,empty)],{type:'application/pdf'});
  if(pdfUrl)URL.revokeObjectURL(pdfUrl);
  pdfUrl=URL.createObjectURL(blob);
  const file=typeof File=='function'?new File([blob],name,{type:'application/pdf'}):null;
